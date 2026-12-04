@@ -3693,11 +3693,11 @@ def apply_style() -> None:
     .chat-intro p { color: var(--rs-muted); max-width: 54ch; line-height: 1.6; margin: 0; }
     .section-label { color: var(--rs-muted); font-size: 14px; margin-bottom: 8px; }
     .topic-description { color: var(--rs-muted); font-size: 14px; margin: -2px 0 6px; }
-    .st-key-chat_examples .stButton > button {
+    [data-testid="stHorizontalBlock"] .stButton > button {
         text-align: left; justify-content: flex-start; padding: 12px 15px; min-height: 68px;
     }
-    .stApp .st-key-chat_examples .stButton [data-testid="stMarkdownContainer"],
-    .stApp .st-key-chat_examples .stButton p {
+    .stApp [data-testid="stHorizontalBlock"] .stButton [data-testid="stMarkdownContainer"],
+    .stApp [data-testid="stHorizontalBlock"] .stButton p {
         white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
         color: inherit; text-align: left; line-height: 1.5; font-size: 14px;
         display: block;
@@ -3744,10 +3744,10 @@ def apply_style() -> None:
         .block-container { padding: 3rem 1rem 3rem; }
         .chat-intro h1 { font-size: 2rem; }
         [data-testid="stChatMessage"] { padding: 16px; }
-        .st-key-chat_examples [data-testid="stHorizontalBlock"] { gap: 8px; flex-wrap: wrap; }
-        .st-key-chat_examples [data-testid="stColumn"],
-        .st-key-chat_examples [data-testid="column"] { min-width: 100%; flex: 1 1 100%; }
-        .st-key-chat_examples .stButton > button { min-height: 44px; }
+        [data-testid="stHorizontalBlock"] { gap: 8px; flex-wrap: wrap; }
+        [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+        [data-testid="stHorizontalBlock"] > [data-testid="column"] { min-width: 100%; flex: 1 1 100%; }
+        [data-testid="stHorizontalBlock"] .stButton > button { min-height: 44px; }
     }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
     </style>
@@ -3965,13 +3965,12 @@ def render_exploration(topics: list[dict], ready: bool) -> dict | None:
             questions.append(topic_questions(by_id["icms"])[0])
     else:
         questions = [topic_questions(item)[0] for item in topics[:3]]
-    with st.container(key="chat_examples"):
-        st.markdown(f'<div class="section-label">{tr("examples")}</div>', unsafe_allow_html=True)
-        for index, (column, question) in enumerate(zip(st.columns(len(questions)), questions)):
-            with column:
-                if st.button(question, key=f"suggestion_{selected}_{index}",
-                             use_container_width=True, disabled=not ready):
-                    st.session_state.pending_question = question
+    st.markdown(f'<div class="section-label">{tr("examples")}</div>', unsafe_allow_html=True)
+    for index, (column, question) in enumerate(zip(st.columns(len(questions)), questions)):
+        with column:
+            if st.button(question, key=f"suggestion_{selected}_{index}",
+                         use_container_width=True, disabled=not ready):
+                st.session_state.pending_question = question
     return topic
 
 
