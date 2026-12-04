@@ -23,6 +23,12 @@ def topic_names(text):
     return {topic for topic, pattern in TOPICS.items() if re.search(pattern, text)}
 
 
+def definition_term(question):
+    match = re.fullmatch(r'(?:o que (?:e|significa)|what is) (?:o |a |the )?([a-z]+)[?!. ]*',
+                         normalize(question).strip())
+    return match[1] if match else None
+
+
 def classify(metadata, text, path=''):
     """Use o título da seção, sem espalhar o tema do arquivo por cada cidade."""
     title = metadata.get('section', '')
@@ -92,6 +98,8 @@ def query_variants(question, focus=None):
     variants = [question]
     if plan.legal and plan.topics:
         variants.append(' '.join(sorted(plan.topics)) + ' legislação leis decretos emenda constitucional')
+    elif definition_term(question) and plan.topics:
+        variants.append(question + ' significado significa definição')
     elif not topic_names(question) and plan.topics:
         # O foco resolve perguntas elípticas, mas não altera o texto do usuário.
         if re.search(r'\b(?:funciona|calcul|distribui|recurso|percentual|formula|significa|diferenca|indicador|prova)\w*', normalize(question)):

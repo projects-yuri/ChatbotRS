@@ -122,6 +122,7 @@ def restore_section_headings(text: str) -> str:
 def markdown_records(path: Path) -> Iterable[tuple[str, dict]]:
     """Keep section and municipality context on each bounded Markdown chunk."""
     text = restore_section_headings(clean_text(read_text_file(path)))
+    references = dict(re.findall(r'(?m)^Fonte \[([^\]\n]+)\]:[^\n]*?(https?://[^\s<>]+)', text))
     headings = list(re.finditer(r'(?m)^(#{1,6})[ \t]+([^\n]+)$', text))
     sections = []
     if not headings:
@@ -143,6 +144,17 @@ def markdown_records(path: Path) -> Iterable[tuple[str, dict]]:
             continue
         metadata = {'source': path.name, 'type': 'md', 'page': 1,
                     'source_locator': title, 'section': title}
+        # Keep attribution with the section even when its source line is in a later chunk.
+        source = re.search(r'(?m)(?:^|(?<=\. ))Fonte:[ \t]*(.+)$', body)
+        if source:
+            reference = re.fullmatch(r'\[([^\]]+)\],\s*(.+)', source[1])
+            if reference and reference[1] in references:
+                metadata['source_name'] = reference[2].rstrip('.')
+                metadata['url'] = references[reference[1]].rstrip('.,;')
+            else:
+                urls = re.findall(r'https?://[^\s<>]+', source[1])
+                if len(urls) == 1:
+                    metadata['url'] = urls[0].rstrip('.,;')
         for _, parent in reversed(hierarchy):
             match = re.match(r'Munic[ií]pio:\s*(.*?)\s*[—–-]\s*IBGE\s*(\d{7})', parent, re.IGNORECASE)
             if match:
