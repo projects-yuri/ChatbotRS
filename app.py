@@ -3354,6 +3354,8 @@ def tr(key: str, **values) -> str:
 def load_secrets() -> None:
     """Support file-based and injected secrets; explicit environment wins."""
     try:
+        if not st.secrets.load_if_toml_exists():
+            return
         secrets = st.secrets.to_dict()
     except Exception as error:
         LOGGER.debug("Optional secrets unavailable (%s)", type(error).__name__)
