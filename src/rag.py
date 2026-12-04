@@ -1,18 +1,42 @@
 from __future__ import annotations
 
+import logging
 import os
+import re
+from dataclasses import dataclass, field
 from functools import lru_cache
 
-
+from src.lightweight import municipality_names, normalized
+from src.retrieval_policy import definition_term, plan_query
 from src.settings import (
     CHROMA_DIR,
     COLLECTION_NAME,
     EMBEDDING_MODEL,
-    MAX_CONTEXT_CHUNKS,
     RAW_DIR,
     TOP_K,
     RETRIEVAL_MODE,
 )
+
+LOGGER = logging.getLogger(__name__)
+YEAR_RANGE = r"(?:entre 2024 e|de 2024 (?:a|para)) 2025"
+IMERS_TREND_QUERY = re.compile(
+    rf"(?:como (?:mudou|evoluiu|variou) o imers|compare o imers) "
+    rf"(?:de|em) (?P<place_pt>.+) {YEAR_RANGE}"
+    r"|how did (?:the )?imers (?:of|in|for) (?P<place_en>.+) change (?:between 2024 and|from 2024 to) 2025"
+)
+IMERS_TREND_DATA = re.compile(
+    r"^IMERS: 2024 = (\d+,\d+); 2025 = (\d+,\d+)\. "
+    r"Variação 2025[−–-]2024: ([+−-]?\d+,\d+) pontos\.$",
+    re.MULTILINE,
+)
+
+
+@dataclass
+class Answer:
+    text: str
+    sources: list[dict] = field(default_factory=list)
+    generated: bool = False
+    notice: str | None = None
 
 
 SYSTEM_PROMPT = """
@@ -133,85 +157,72 @@ def build_context(
         hits,
         start=1,
     ):
+        official = f"\nReferência oficial: {hit['source_name']}" if hit.get("source_name") else ""
+        period = f"\nPeríodo de referência: {hit['reference_period']}" if hit.get("reference_period") else ""
         blocks.append(
             f"TRECHO {index}\n"
-            f"Fonte: {hit['citation']}\n"
+            f"Fonte: {hit['citation']}{official}{period}\n"
             f"{hit['text']}"
         )
 
     return "\n\n".join(blocks)
 
 
-def answer(
-    question: str,
-    focus: str | None = None,
-):
+def municipal_imers_trend(question: str, hits: list[dict], municipalities: set[str],
+                          language: str) -> Answer | None:
+    """Answer direct two-year IMERS queries with values recorded in one municipal passage."""
+    match = IMERS_TREND_QUERY.fullmatch(normalized(question))
+    if len(municipalities) != 1 or not match:
+        return None
 
-    if is_document_inventory_question(question):
-        documents = available_document_names()
+    code = next(iter(municipalities))
+    name = municipality_names()[code]
+    if (match["place_pt"] or match["place_en"]) != normalized(name):
+        return None
 
-        if not documents:
-            return (
-                "Não encontrei documentos na pasta raw/.",
-                [],
-            )
+    for hit in hits:
+        if str(hit.get("codigo_ibge")) != code:
+            continue
+        data = IMERS_TREND_DATA.search(hit["text"])
+        if not data:
+            continue
+        previous, current, change = data.groups()
+        variation = "Change" if language == "en" else "Variação"
+        points = "points" if language == "en" else "pontos"
+        if language == "en":
+            previous, current, change = (value.replace(",", ".") for value in data.groups())
+        text = (f"**IMERS · {name}**\n\n"
+                f"2024 · **{previous}**\n[[1:2024]]\n\n"
+                f"2025 · **{current}**\n[[1:2025]]\n\n"
+                f"{variation} · **{change} {points}**\n[[1:2024-2025]]")
+        if caveat := re.search(r"(?m)^Aplicação da prova em 2025[^\n]*", hit["text"]):
+            text += "\n\n" + caveat[0]
+        return Answer(text, [{**hit, "citation_id": 1}])
+    return None
 
-        lines = [
-            "Tenho estes documentos disponíveis na base documental:",
-            "",
-        ]
 
-        lines.extend(
-            f"- {document}"
-            for document in documents
-        )
+def excerpt_answer(question: str, hits: list[dict], municipalities: set[str]) -> Answer:
+    passages = [hit for hit in hits if str(hit.get("codigo_ibge")) in municipalities] or hits
+    candidates = []
+    for hit in passages:
+        text = hit["text"]
+        if hit.get("type") == "md" and text.startswith(("Seção: ", "Município: ")):
+            text = text.split("\n\n", 1)[-1]
+        body = re.split(r"(?im)(?:^|(?<=\. ))Fontes?(?: \[[^\]]+\])?:", text, maxsplit=1)[0].strip()
+        candidates.append((body or text, hit))
 
-        return (
-            "\n".join(lines),
-            [],
-        )
+    excerpt, source = candidates[0]
+    if term := definition_term(question):
+        for body, hit in candidates:
+            if re.match(rf"{re.escape(term)} (?:significa|e)\b", normalized(body)):
+                sentences = re.split(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚ])", body, maxsplit=3)
+                excerpt, source = " ".join(sentences[:3]), hit
+                break
+    return Answer(f"{excerpt}\n[[1]]", [{**source, "citation_id": 1}],
+                  notice="model_unavailable")
 
-    hits = retrieve(question, focus=focus)
 
-    if not hits:
-        from src.lightweight import requested_municipalities, municipality_names
-        municipalities = requested_municipalities(question)
-        if municipalities:
-            names = municipality_names()
-            return (
-                "A base essencial não possui dados municipais suficientes sobre "
-                + ", ".join(names[code] for code in sorted(municipalities))
-                + ". Consulte o [IMERSVis](https://imersvis.dee.rs.gov.br/) para os resultados oficiais. "
-                "Os valores de outro município ou a média do RS não substituem esse dado.",
-                [],
-            )
-        return (
-            "Não encontrei informações suficientes "
-            "nos documentos indexados para responder "
-            "com segurança.",
-            [],
-        )
-
-    context = build_context(
-        hits
-    )
-    from src.lightweight import requested_municipalities, municipality_names
-    covered = {str(hit.get('codigo_ibge')) for hit in hits}
-    from src.retrieval_policy import plan_query
-    missing = set() if plan_query(question, focus).legal else requested_municipalities(question) - covered
-    if missing:
-        names = municipality_names()
-        context += "\n\nLIMITE DE COBERTURA: não há resultados municipais nos trechos para " + ", ".join(names[c] for c in sorted(missing)) + ". Informe essa ausência; não use os números de outra cidade."
-
-    api_key = os.getenv(
-        "OPENROUTER_API_KEY"
-    )
-
-    if not api_key:
-        raise RuntimeError(
-            "OPENROUTER_API_KEY não configurada."
-        )
-
+def generate_answer(question: str, context: str, focus: str | None, api_key: str) -> str:
     from langchain_openai import ChatOpenAI
 
     llm = ChatOpenAI(
@@ -250,7 +261,11 @@ INSTRUÇÕES:
 - Não acrescente dados municipais se a pergunta não solicitar.
 - Se a pergunta pedir comparação ou relação entre temas, combine
   informações de mais de um trecho quando necessário.
-- Cite as fontes usando exatamente os rótulos apresentados em "Fonte:".
+- Cite logo abaixo da informação, em uma linha própria, com [[n]] (n é o número de TRECHO).
+- Em comparações numéricas, identifique o dado e o ano em seu próprio parágrafo. Cite logo abaixo usando
+  [[n:AAAA]] para o ano de referência do dado ou [[n:AAAA-AAAA]] para um intervalo.
+  Use [[n]] se o trecho não identificar o ano. Não use o ano da publicação
+  como se fosse o da avaliação. Não cole os trechos nem repita as citações no fim.
 - Se a documentação recuperada realmente não trouxer a informação,
   diga que ela é insuficiente.
 """
@@ -269,15 +284,65 @@ INSTRUÇÕES:
     )
 
     text = response.content
+    if isinstance(text, list):
+        parts = [block if isinstance(block, str) else block.get("text") for block in text]
+        text = "\n".join(part for part in parts if isinstance(part, str))
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Empty model answer")
+    return text.strip()
 
-    if not isinstance(
-        text,
-        str,
-    ):
-        text = str(text)
 
-    return (
-        text.strip(),
-        hits,
-    )
+def _answer_question(question: str, focus: str | None, language: str) -> Answer:
+    if is_document_inventory_question(question):
+        documents = available_document_names()
+        if not documents:
+            return Answer("Não encontrei documentos na pasta raw/." if language == "pt"
+                          else "I found no documents in the raw/ folder.")
+        heading = ("Tenho estes documentos disponíveis na base documental:" if language == "pt"
+                   else "The document collection contains:")
+        return Answer("\n".join([heading, "", *(f"- {name}" for name in documents)]))
+
+    plan = plan_query(question, focus)
+    hits = retrieve(question, focus=focus)
+    municipalities = set() if plan.legal else plan.municipalities
+    if not hits:
+        if municipalities:
+            names = ", ".join(municipality_names()[code] for code in sorted(municipalities))
+            return Answer(
+                f"A base essencial não possui dados municipais suficientes sobre {names}. "
+                "Consulte o [IMERSVis](https://imersvis.dee.rs.gov.br/) para os resultados oficiais. "
+                "Os valores de outro município ou a média do RS não substituem esse dado."
+                if language == "pt" else
+                f"The document collection has insufficient municipal data for {names}. "
+                "See [IMERSVis](https://imersvis.dee.rs.gov.br/) for the official results."
+            )
+        return Answer("Não encontrei informações suficientes nos documentos indexados para responder com segurança."
+                      if language == "pt" else "The indexed documents do not contain enough information to answer.")
+
+    if trend := municipal_imers_trend(question, hits, municipalities, language):
+        return trend
+
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if api_key:
+        context = build_context(hits)
+        missing = municipalities - {str(hit.get("codigo_ibge")) for hit in hits}
+        if missing:
+            names = ", ".join(municipality_names()[code] for code in sorted(missing))
+            context += f"\n\nLIMITE DE COBERTURA: faltam dados municipais para {names}. Informe essa ausência."
+        try:
+            text = generate_answer(question, context, focus, api_key)
+        except Exception as error:
+            LOGGER.warning("OpenRouter indisponível (%s)", type(error).__name__)
+        else:
+            sources = [{**hit, "citation_id": index} for index, hit in enumerate(hits, start=1)]
+            return Answer(text, sources, generated=True)
+
+    return excerpt_answer(question, hits, municipalities)
+
+
+def answer(question: str, focus: str | None = None, *, language: str = "pt",
+           include_details: bool = False) -> tuple[str, list[dict]] | Answer:
+    """Keep the text/source pair for callers that do not need presentation details."""
+    result = _answer_question(question, focus, language)
+    return result if include_details else (result.text, result.sources)
 

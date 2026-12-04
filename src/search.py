@@ -2,7 +2,7 @@
 import logging
 from collections import Counter, defaultdict
 
-from src.retrieval_policy import classify, eligible, plan_query, query_variants, vector_filter
+from src.retrieval_policy import classify, definition_term, eligible, normalize, plan_query, query_variants, vector_filter
 from src.settings import CANDIDATE_K, MAX_CONTEXT_CHUNKS
 
 LOGGER = logging.getLogger(__name__)
@@ -62,6 +62,9 @@ def retrieve(question, top_k=5, focus=None, mode='lexical', collection_factory=N
             scores[identity] += weight / (60 + rank)
             methods[identity].add(method)
     ranked = sorted(documents, key=lambda identity: scores[identity], reverse=True)
+    if term := definition_term(question):
+        # A section headed by the term itself takes precedence over passing mentions.
+        ranked.sort(key=lambda identity: not normalize(documents[identity].get('section') or '').startswith(term + ':'))
     selected = []
     if not plan.legal:
         for code in sorted(plan.municipalities):
