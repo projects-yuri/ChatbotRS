@@ -33,6 +33,10 @@ import streamlit as st
 
 LOGGER = logging.getLogger(__name__)
 PROJECT_DIR = Path(__file__).resolve().parent
+# Wikimedia Commons: File:Bandeira do Rio Grande do Sul.png (public domain).
+RS_FLAG_DATA_URI = "data:image/png;base64," + base64.b64encode(
+    (PROJECT_DIR / "assets" / "bandeira-rs.png").read_bytes()
+).decode("ascii")
 
 # Logo original ARANDUEDU embutido para funcionar sem arquivos de imagem externos.
 BRAND_LOGO_BASE64 = (
@@ -3161,18 +3165,19 @@ COPY = {
         "show_sources": "Mostrar fontes nas respostas",
         "download": "↓ Baixar conversa",
         "session_note": "Um espaço do seu jeito.",
-        "eyebrow": "EDUCAÇÃO DO RIO GRANDE DO SUL",
-        "hero": "Mais clareza.<br><em>Uma pergunta por vez.</em>",
+        "flag_alt": "Bandeira do Rio Grande do Sul",
+        "eyebrow": "EDUCAÇÃO NO RIO GRANDE DO SUL",
+        "hero": "Como posso ajudar?",
         "welcome": "Olá, {name}.",
-        "subtitle": "Escolha um tópico ou escreva sua dúvida. Vamos conversar sobre os documentos disponíveis.",
+        "subtitle": "Escolha um assunto ou escreva sua pergunta sobre a educação no seu município.",
         "chat_title": "Vamos continuar a conversa.",
         "topics": "Tópicos disponíveis",
         "topic_count": "{count} tópicos disponíveis",
         "topic_count_one": "1 tópico disponível",
-        "explore": "Explore um tópico",
+        "explore": "Escolha um assunto",
         "all_topics": "Todos os tópicos",
         "examples": "Comece por uma pergunta",
-        "input": "O que você gostaria de entender?",
+        "input": "Escreva sua pergunta",
         "input_topic": "Pergunte sobre {topic}…",
         "thinking": "Consultando os documentos…",
         "preparing": "Preparando seu espaço…",
@@ -3228,18 +3233,19 @@ COPY = {
         "show_sources": "Show sources with answers",
         "download": "↓ Download conversation",
         "session_note": "A space that feels like you.",
+        "flag_alt": "Flag of Rio Grande do Sul",
         "eyebrow": "EDUCATION IN RIO GRANDE DO SUL",
-        "hero": "More clarity.<br><em>One question at a time.</em>",
+        "hero": "How can I help?",
         "welcome": "Hello, {name}.",
-        "subtitle": "Choose a topic or ask a question. Let's explore the available documents together.",
+        "subtitle": "Choose a topic or ask a question about education in your municipality.",
         "chat_title": "Let's keep the conversation going.",
         "topics": "Available topics",
         "topic_count": "{count} available topics",
         "topic_count_one": "1 available topic",
-        "explore": "Explore a topic",
+        "explore": "Choose a topic",
         "all_topics": "All topics",
         "examples": "Start with a question",
-        "input": "What would you like to understand?",
+        "input": "Type your question",
         "input_topic": "Ask about {topic}…",
         "thinking": "Looking through the documents…",
         "preparing": "Getting your space ready…",
@@ -3269,13 +3275,6 @@ COPY = {
 # Topics are advertised only when their names or terms occur in available files.
 # Unrecognized files get their own document title instead of a guessed topic.
 TOPICS = [
-    {
-        "id": "saers", "terms": [r"\bsaers\b"],
-        "pt": ("SAERS", "Avaliação da aprendizagem no RS.",
-               ["O que é o SAERS?", "Quais etapas de ensino são avaliadas pelo SAERS?"]),
-        "en": ("SAERS", "Learning assessment in Rio Grande do Sul.",
-               ["What is SAERS?", "Which school stages does SAERS assess?"]),
-    },
     {
         "id": "imers", "terms": [r"\bimers\b"],
         "pt": ("IMERS", "Qualidade da educação nos municípios.",
@@ -3673,6 +3672,7 @@ def apply_style() -> None:
     .masthead { display: flex; justify-content: space-between; align-items: center;
         gap: 16px; margin-bottom: 24px; }
     .masthead-logo { font-size: 19px; font-weight: 600; letter-spacing: -.6px; color: var(--rs-text); }
+    .masthead-logo img { width: 34px; height: auto; margin-left: 8px; vertical-align: middle; }
     .masthead-logo span { color: var(--rs-accent-text); font-weight: 400; }
     .masthead-tag { color: var(--rs-muted); font-size: 12px; border: 1px solid var(--rs-border);
         padding: 7px 12px; border-radius: 99px; }
@@ -3688,7 +3688,6 @@ def apply_style() -> None:
     .hero h1 { position: relative; z-index: 1; font-family: Georgia, 'Times New Roman', serif;
         font-size: __HERO_SIZE__; line-height: 1.15; letter-spacing: -1.6px; font-weight: 400;
         padding: 0; margin: 0 0 20px; max-width: 770px; color: var(--rs-text); }
-    .hero h1 em { color: var(--rs-accent-text); font-weight: 400; }
     .hero p { color: var(--rs-muted); max-width: 590px; line-height: 1.7;
         margin-bottom: 22px; position: relative; z-index: 1; }
     .hero-welcome { color: var(--rs-text); font-size: 15px; margin-bottom: 9px; }
@@ -3919,10 +3918,11 @@ def ensure_index(signature: tuple, raw_dir: Path, settings) -> None:
 
 def render_header(topics: list[dict]) -> None:
     count = html.escape(tr("topic_count_one") if len(topics) == 1 else tr("topic_count", count=len(topics)))
-    st.markdown(f'<div class="masthead"><div class="masthead-logo">RS <span>Edu</span></div>'
+    st.markdown(f'<div class="masthead"><div class="masthead-logo">RS <span>Edu</span>'
+                f'<img src="{RS_FLAG_DATA_URI}" alt="{html.escape(tr("flag_alt"))}" width="34"></div>'
                 f'<span class="masthead-tag">{count}</span></div>', unsafe_allow_html=True)
     has_messages = bool(st.session_state.messages)
-    title = html.escape(tr("chat_title")) if has_messages else tr("hero")
+    title = html.escape(tr("chat_title" if has_messages else "hero"))
     body = ""
     if not has_messages:
         name = st.session_state.preferences["name"].strip()
