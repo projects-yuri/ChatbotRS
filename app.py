@@ -3683,9 +3683,10 @@ def apply_style() -> None:
     }
     .stButton > button[kind="primary"] p { color: var(--rs-on-accent); }
     .stButton > button:disabled { opacity: .5; }
-    .masthead { display: flex; align-items: center; gap: 8px;
+    .masthead { white-space: nowrap;
         font-size: 19px; font-weight: 600; letter-spacing: -.6px; color: var(--rs-text); }
-    .masthead img { width: 30px; height: auto; }
+    .masthead img { display: inline-block; width: auto; height: .72em; height: 1cap;
+        vertical-align: baseline; margin-inline-start: .4em; }
     .masthead b { color: var(--rs-accent-text); font-weight: 500; }
     .chat-intro { margin: 14px 0 4px; }
     .chat-intro h1 { font-family: Georgia, 'Times New Roman', serif; font-size: __HERO_SIZE__;
@@ -3923,7 +3924,7 @@ def ensure_index(signature: tuple, raw_dir: Path, settings) -> None:
 
 def render_header(has_messages: bool) -> None:
     header = (f'<div class="masthead"><span>RS <b>Edu</b></span>'
-              f'<img src="{RS_FLAG_DATA_URI}" alt="{html.escape(tr("flag_alt"))}" width="30"></div>')
+              f'<img src="{RS_FLAG_DATA_URI}" alt="{html.escape(tr("flag_alt"))}"></div>')
     if not has_messages:
         name = st.session_state.preferences["name"]
         title = tr("welcome", name=name) if name else tr("hero")
